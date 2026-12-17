@@ -35,7 +35,7 @@ Budget: a full run is 2–4 hours of agent time plus one ~7 min cold compile. Sa
    --reuse <reference>/.env` tells you which required keys exist already (values are never printed).
    For each key reported MISSING, ask the user in one message what it is for and where to get it:
    - `LLM_SERVICE_ENDPOINT` + `LLM_SERVICE_API_KEY` — the OpenAI-compatible endpoint SAM's agents use (LiteLLM proxy or OpenAI); plus the three model-name slots (general = fast, investigation = Sonnet-class)
-   - `OPENAI_DECISION_API_KEY` — an OpenRouter key WITH credit; the fast triage is an OpenAI Decisions node routed through the in-stack proxy
+   - the fast-triage decision node needs NO separate key: it reuses `LLM_SERVICE_ENDPOINT` + `LLM_SERVICE_API_KEY`, POSTing native OpenAI-Decisions calls to the MaaS LiteLLM proxy at `<LLM_SERVICE_ENDPOINT>/v1/decisions` (model `microsoft-decision-1` — the only model wired to `/v1/decisions`; chat models hang on it). The old OpenRouter / in-stack decision-proxy hop is retired. Requires `SAM_FEATURE_WORKFLOW_DECISION_NODE=true` on both the host CLI and the runtime.
    - optional: `SOLACE_*` broker overrides
    Then write the new repo's `.env` in Phase 2 with `--set KEY=VALUE … --save-secrets` so the next
    demo asks nothing. `.env` is gitignored and mode 600; never echo a value, never commit one.
@@ -107,7 +107,11 @@ YAML/py/sql and review the diff of generic code afterwards (a replace-all once r
 (contract invariant 6); scenario env names must match compose and `.env.example`;
 the SAM trigger subscribes `incident/`, not `breach/`; generated products live under `fl/cp/`;
 `when:` gate values quoted; `successOutput` is `custom` + `input.payload:data[0]`; publishers send raw
-bytes; UTC timestamps; "Solace Platform", "Continuum", "Agent Mesh" — never the engine's name or
+bytes; UTC timestamps **in SQL-standard space form `YYYY-MM-DD HH:MM:SS[.FFF]`, not ISO `T…Z`** —
+a bare `CAST(<string> AS TIMESTAMP)` on the ISO form **panics and crashes the Feldera pipeline**
+([feldera#8384](https://github.com/feldera/feldera/issues/8384)), and the `PARSE_JSON(...)['ts']`
+path silently NULLs it (empty windows, no error); emit the space form from the generator, and use
+`SAFE_CAST`/`PARSE_TIMESTAMP` in SQL if an upstream format can't be controlled; "Solace Platform", "Continuum", "Agent Mesh" — never the engine's name or
 "PubSub+" in anything user-facing; the brief is advisory and never performs the operational action;
 **Event Portal is out of scope for generated demos** — governance is told through versioned YAML,
 schema-validated SQL and additive-by-construction products, not EP registration.
@@ -118,7 +122,7 @@ Run the gates in `verification.md` in order: leftovers, version pins, brand, SQL
 `make demo-ready`, baseline green, `make smoketest`, repeatability (`make reset` → `make demo`), the
 live-build beat (`make create-product` / `make new-solution`), `/feldera:audit <target>`, the two
 `?tv=1` pages, docs cross-check. Fix and re-run until every gate passes or is explicitly SKIPPED with
-the reason (for example no credit on the decisions key). Never report a skipped gate as
+the reason (for example the LLM endpoint is unreachable or a model slot is unavailable). Never report a skipped gate as
 passed.
 
 ## Phase 5 — Hand over
